@@ -37,7 +37,7 @@ Old test counts are evidence of the old projects only, not results for this inte
 ## 2. Phase 1 scope — submission candidate
 
 ### 2.1 Phase 1 Must (graduation MVP)
-- Staff/Owner signup, sign-in and authorization; store isolation; Owner manages staff and store policies.
+- Staff/Owner signup, sign-in by email/password or Google Login (OpenID Connect), logout and authorization; store isolation; Owner manages staff and store policies.
 - Product catalog, SKU/variants, prices, available/reserved stock and stock adjustments.
 - LINE OA inbound chat/reply and unified internal inbox; admin can create an order manually.
 - Real AI customer support: interpret Thai messages, answer from approved knowledge and scoped tools, clarify missing information, suggest structured orders, ask customer confirmation; escalate uncertain cases.
@@ -76,6 +76,7 @@ Every protected request must check session, current membership, role and target 
 | FR-01.02 | Server validates session/JWT; protect routes and APIs. |
 | FR-01.03 | Owner adds/revokes store staff, updates store settings and public sales/payment/shipping policies. Revocation takes effect on subsequent protected requests. |
 | FR-01.04 | Persist tenant/merchant identity and membership; scope all data. Initial demo may bind one authorized LINE OA to one store; do not pretend multi-OA onboarding works. |
+| FR-01.05 | Owner and Staff can register/sign in with Google via OpenID Connect as an alternative to email/password. Validate the Google identity server-side, map the stable issuer/subject to a local UserAccount, and issue the same application session. Google sign-in does not grant store membership, Owner privileges in an existing store, or bypass invitations. Do not automatically merge accounts solely by matching email. Explicit authenticated linking or a separate account-recovery flow is required for an existing account. Logout terminates the application session. |
 
 ### 4.2 Products and inventory (FR-02)
 | ID | Requirement |
@@ -180,7 +181,7 @@ ISSUE is a review flag derived from unresolved SupportCase/payment exception rec
 
 ## 7. Logical data requirements (not final ERD)
 Reuse old relational concepts; reconcile existing SQL and ERD (they differ) after approval.
-- UserAccount, Merchant, MerchantMember, MerchantSettings, SalesChannel
+- UserAccount, ProviderIdentity (unique issuer + subject, linked to UserAccount), Merchant, MerchantMember, MerchantSettings, SalesChannel
 - Customer, Conversation, Message
 - Product, ProductVariant, StockMovement
 - Order, OrderItem, Payment, EvidenceFile, ShippingRecord, OrderEvent
@@ -189,13 +190,14 @@ Reuse old relational concepts; reconcile existing SQL and ERD (they differ) afte
 Order ↔ Product is M:N through OrderItem; Product 1:N SKU/variant; Merchant 1:N scoped domain records; Customer 1:N orders/conversations; Order 1:N items/payment attempts/events; support case links only same-store resources. Preserve FK, uniqueness, status checks, tenant-aware constraints and useful indexes. No final count until ERD review. Auth entities not counted as business entities for course requirement.
 
 ## 8. Technology and interfaces
-- Next.js + TypeScript + Tailwind (reuse existing UI where appropriate), NestJS REST + Swagger/OpenAPI, PostgreSQL + Prisma migrations/seed, Auth.js/JWT as appropriate. Modular monolith; BFF for authenticated dashboard; LINE webhook directly to NestJS authorized integration endpoint. AI provider adapter and storage/channel adapters with clear boundaries. No business-state authority in frontend/localStorage.
+- Next.js + TypeScript + Tailwind (reuse existing UI where appropriate), NestJS REST + Swagger/OpenAPI, PostgreSQL + Prisma migrations/seed, Auth.js for Google OIDC and application session, NestJS verifies identity/token and enforces authorization; JWT as appropriate. Modular monolith; BFF for authenticated dashboard; LINE webhook directly to NestJS authorized integration endpoint. AI provider adapter and storage/channel adapters with clear boundaries. No business-state authority in frontend/localStorage.
 - API groups (proposed): auth, merchants/members, products/variants/stock, customers/conversations, orders/confirm/cancel, payments/review, evidence, shipping, knowledge, cases, dashboard, webhooks/line. Contract design after SRS approval.
 - External integration matrix:
 | Provider | Type | Purpose | Status |
 | --- | --- | --- | --- |
 | LINE Messaging API | communication | webhook/reply/customer channel | existing alpha reported; new backend unverified |
 | OpenAI API | AI | natural language and tool calling | prior AI CS verified in separate app; integrated flow unverified |
+| Google Identity | authentication (OIDC) | alternative Owner/Staff sign-in | required by Owner; configuration/live verification pending |
 | Cloudflare R2 | object storage | private payment evidence | proposed; verify budget/config |
 No new spend without Owner consent. Confirm TA accepts three distinct third-party types and whether lesson overlap affects eligibility. No automatic billing activation.
 
@@ -207,7 +209,7 @@ No new spend without Owner consent. Confirm TA accepts three distinct third-part
 | NFR-03 | Bounded pagination/payloads/timeouts/retries; avoid long-running unbounded model loops. |
 | NFR-04 | Maintainable readable TypeScript, Ponytail/KISS, module boundaries, minimal dependencies, formatter/lint/typecheck/build. |
 | NFR-05 | Document API contracts, setup/env, deployment, data flow, tests, limitations. |
-| SEC-01 | Secure password hashing, signed expiring session/JWT, protected routes, deny by default, rate limit auth and AI; no shared demo password as actual auth. |
+| SEC-01 | Secure password hashing, signed expiring session/JWT, protected routes, deny by default, rate limit auth and AI; no shared demo password as actual auth. For Google OIDC use a maintained library, validated state/nonce and PKCE as applicable, strict callback URLs, server-side ID-token signature/issuer/audience/expiry checks, verified email when relied upon, stable issuer/subject identity, minimal scopes, and no automatic account linking by email. Never expose OAuth secrets or tokens to AI, browser logs or public session payloads. |
 | SEC-02 | Server-side role and store/customer resource authorization; prevent IDOR/BOLA, privilege escalation and cross-store reads/writes/attachments. |
 | SEC-03 | DTO/schema validation, parameterized ORM, safe errors, XSS/CSRF/CORS/security headers as applicable, input size limits. |
 | SEC-04 | Secrets only server env; no key/token/PII in repo/client/logs; .env.example blank values; HTTPS when hosted. |
@@ -221,7 +223,7 @@ No new spend without Owner consent. Confirm TA accepts three distinct third-part
 ## 10. Acceptance criteria and verification
 | ID | Scenario / expected result |
 | --- | --- |
-| AC-01 | Owner registers/logs in, invites staff; unauthenticated/other-store access denied; staff cannot approve payment/manage users. |
+| AC-01 | Owner registers/logs in with email/password and Google; returning Google user maps to the same local identity; invalid/expired token rejected; matching email does not silently link accounts; new Google identity cannot join another store or gain unauthorized roles. Owner invites staff; invited Google Staff has only assigned permissions; unauthenticated/revoked/other-store access denied; staff cannot approve payment/manage users; logout invalidates application session. |
 | AC-02 | CRUD and pagination for products/SKUs, orders and support cases; archived referenced product keeps old order history. |
 | AC-03 | Two customers compete for last SKU: at most available units reserved, no negative stock; retry same request does not duplicate. |
 | AC-04 | Actual authorized LINE event stored once; bad signature denied; duplicate ignored; reply failure visible. |
@@ -242,11 +244,11 @@ Proposed AI evaluation: small synthetic conversation suite covering FAQ, availab
 ## 11. DevNest mapping and schedule
 | Course area | Proposed coverage |
 | --- | --- |
-| Auth / roles | Owner + Staff, protected resources |
+| Auth / roles | Owner + Staff, email/password + Google Login, protected resources |
 | Business entities ≥2 | Product/Variant, Order/OrderItem, Payment, SupportCase (in addition to auth) |
 | Core features ≥2 | Order/inventory management and AI customer support; payment/shipping workflow |
 | Relationships, business logic, CRUD/pagination | FR-02, FR-05, FR-07, BR-01–15 |
-| 3 distinct third-party categories | LINE / OpenAI / R2; TA confirmation pending |
+| 3 distinct third-party categories | LINE / OpenAI / R2; additional Google Identity authentication; TA confirmation pending |
 | Fullstack + quality | Next.js, NestJS, Prisma/PostgreSQL, Swagger, testing, Git |
 SRS revision must be accepted by TA before revised ERD/Figma according to course process. Original SRS/ERD deadlines 8/11 Dec have passed; Figma 15 Dec; exam 28 Dec. Because project change is 14 Dec, obtain TA confirmation on revised submission dates and permission to reuse existing work. Do not claim acceptance. Existing milestone dates 21/23/25 Dec are targets subject to TA. Prioritize complete secure workflow; defer Should.
 
@@ -255,7 +257,7 @@ SRS revision must be accepted by TA before revised ERD/Figma according to course
 | --- | --- | --- |
 | D-01 | New name OrderFlow AI, online sellers, initial LINE OA only; independent repository ORDERFLOW-AI. | selected |
 | D-02 | One configured OA/store for live demo; store-scoped schema and Owner/Staff memberships; test isolation with two synthetic stores. | selected |
-| D-03 | OpenAI + LINE + R2; do not assume prior keys/quotas carry over. | selected; access/budget/TA acceptance pending |
+| D-03 | OpenAI + LINE + R2; Google Identity additionally required for login by Owner on 14 Dec 2026. Do not assume prior keys/quotas carry over. | selected; access/budget/TA acceptance pending |
 | D-04 | AI proposes order, explicit customer/staff confirmation authorizes deterministic reservation; Owner manually verifies transfer. | selected |
 | D-05 | Exact full transfer only; partial/mismatch/duplicate/refund become human review, no automatic refund. | selected |
 | D-06 | One canonical SKU inventory, 30-minute hold default, fixed shipping fee, issue as separate review flag, price snapshot. | selected |
