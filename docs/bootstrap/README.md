@@ -8,6 +8,6 @@ DevNest graduation project — SRS v1.0 submission candidate, awaiting TA accept
 - [Agent instructions](AGENTS.md)
 - Source references: [OrderFlow Admin OS](https://github.com/Palatip18/orderflow-admin-os), [AI Customer Support](https://github.com/Palatip18/ai-customer-support)
 
-Planned stack: Next.js, NestJS, PostgreSQL, Prisma, LINE Messaging API, OpenAI API, Cloudflare R2. Phase 1 focuses on LINE, AI-assisted sales/support, stock reservation, human payment review, shipping and operational dashboard. No production readiness or inherited test results claimed.
+Planned stack: Next.js, NestJS, PostgreSQL, Prisma, LINE Messaging API, OpenAI API, Cloudflare R2, Google Identity (OIDC). Phase 1 focuses on LINE, AI-assisted sales/support, stock reservation, human payment review, shipping and operational dashboard. No production readiness or inherited test results claimed.
 
 After TA accepts the revised project, prepare ERD/Figma and implement against the SRS. Keep secrets out of Git and use synthetic demo data. No additional spending without Owner approval.
